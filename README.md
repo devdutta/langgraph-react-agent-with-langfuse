@@ -47,6 +47,52 @@ A LangGraph ReAct agent that researches Indian stock markets (NSE / BSE) using t
 
 ---
 
+## The Streamlit UI — making ReAct visible
+
+The agent runs perfectly well headlessly via `python agent.py` — that is the production-shape interface, no UI required. So why ship a Streamlit wrapper alongside it?
+
+**Because ReAct is invisible until you see it happen.**
+
+The core teaching point of Module 10 is *how agents reason*. If a student runs an agent and only sees a final answer, they miss the most important thing: the cycles the agent went through to get there. Did it call one tool or three? Did it reason between calls? When did it decide it had enough information to stop? These are exactly the questions LangFuse answers *after the fact* by producing a trace tree. The Streamlit UI answers them *as they happen*, in front of the learner.
+
+The Streamlit app is therefore a **teaching wrapper, not the agent itself**. The agent (`agent.py`) is self-contained and could be called from a CLI, a notebook, a backend service, or any other harness. The Streamlit UI (`app.py`) exists exclusively to make the agent's reasoning legible while it runs.
+
+### What students see, and what's actually happening underneath
+
+When a query is submitted, the UI streams events from the agent in real time and renders four card types in sequence. Each card maps directly to an event emitted by LangChain / LangGraph internally — and to a node you would later see in the LangFuse trace.
+
+| Card | What's happening | Underlying event | Maps to LangFuse trace as |
+|---|---|---|---|
+| **THINKING** | The LLM is reasoning about what to do next — what data it needs, which tool fits, why | `AIMessage` with text content but no `tool_calls` yet | `GENERATION` observation with prose output |
+| **ACTION** | The LLM has decided to call a tool — tool name and arguments shown | `AIMessage` with structured `tool_calls` | `GENERATION` observation followed by a `TOOL` invocation |
+| **OBSERVATION** | The tool ran and returned data — the agent now has new information to reason over | `ToolMessage` with the tool's output | `TOOL` observation with input + output captured |
+| **Final answer** | The agent has enough context to synthesise a response and stops looping | `AIMessage` with content but no `tool_calls` | `GENERATION` observation with the answer |
+
+A simple query like *"What is Reliance's current price?"* produces three cards (Thinking → Action → Observation) followed by the final answer. A more complex query like *"Analyse Reliance Industries — is it overvalued?"* produces a longer sequence with multiple cycles visible — students literally count the Think-Act-Observe iterations as they appear on screen.
+
+### Why this matters pedagogically
+
+The cards are not cosmetic. They make three abstract ideas concrete:
+
+1. **ReAct is a *loop*, not a one-shot call.** Students see the agent oscillating between Thinking and Acting multiple times before the final answer. The number of `THINKING` cards equals the number of reasoning cycles. The loop is visible.
+2. **Tool selection happens at runtime, not at compile time.** Different queries trigger different tool sequences. Run the same query twice and the sequence may even differ slightly. This is the autonomy that distinguishes an agent from a fixed pipeline — and it is invisible without a UI like this one.
+3. **The final answer is a synthesis, not a tool output.** The card with no Action attached is the LLM combining everything it observed into a single coherent response. Students often assume the last tool's output *is* the answer; this UI shows clearly that it is not.
+
+### How the wiring works (technical)
+
+The Streamlit app is a thin presentation layer around one function in `agent.py`:
+
+1. `app.py` imports `stream_agent` from `agent.py`.
+2. When the user submits a query, `stream_agent()` invokes the LangGraph agent in `stream_mode="values"` and **yields structured events** — `{"type": "thinking" | "tool_call" | "tool_result" | "final_answer", "content": ..., "metadata": ...}`.
+3. `app.py` listens to those events and routes each one to the matching card renderer (the `_react_step_html()` function maps event type → coloured HTML card).
+4. Cards appear progressively in the chat panel as the agent reasons — there is no buffering, no "wait for completion." Students watch the ReAct loop unfold token by token.
+
+If you remove `app.py` entirely and call `run_agent()` (the non-streaming counterpart) from your own code, you get exactly the same execution — same tools, same reasoning, same final answer. You just don't see the cycles. **The Streamlit wrapper exists exclusively to make reasoning legible; it adds zero behaviour to the agent itself.**
+
+This separation is itself a teaching point: in production, the agent code (`agent.py`) is what you ship; the visualisation layer (`app.py`) is what you build for demos, internal debugging, and stakeholder reviews. They are deliberately decoupled.
+
+---
+
 ## Quickstart
 
 ### Prerequisites
