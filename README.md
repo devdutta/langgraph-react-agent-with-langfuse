@@ -1,0 +1,266 @@
+# Financial Markets Research Agent
+
+> **Demo / teaching code only.** Built for **Module 10: AgenticOps Lifecycle** of the [Applied Agentic AI for Modern Data Engineering](https://www.tcsion.com/hub/isi/applied-agentic-ai-for-modern-data-engineering/) certificate programme, hosted by **IDEAS, ISI Kolkata**.
+>
+> This code is for **demo / teaching purposes only and is not to be shipped or packaged as a production version.** It demonstrates patterns and integrations for educational use; production systems require additional concerns (rate limiting, secret management, retry policies, alerting, audit trails, PII handling) that are intentionally out of scope here.
+
+A LangGraph ReAct agent that researches Indian stock markets (NSE / BSE) using three tools — real-time stock data, financial news search, and a financial calculator. Bundled with a Streamlit UI that visualises the agent's *Think → Act → Observe → Synthesise* reasoning cycle in real time, plus optional LangFuse instrumentation for trace observability.
+
+---
+
+## What this demonstrates
+
+- **LangGraph's `create_react_agent`** with three custom `@tool`-decorated functions
+- **A model-agnostic agent** — default OpenAI `gpt-4o-mini`; one-line swap to Groq Llama for free-play mode
+- **Live ReAct visualisation** in Streamlit (Thinking / Action / Observation / Final Answer cards, streamed)
+- **Two-line LangFuse integration** that captures every reasoning cycle, tool call, and token without instrumenting any of the tool code itself
+
+---
+
+## Architecture (in 30 seconds)
+
+```
+                User Query
+                    |
+                    v
+         +-----------------------+        +--------------------+
+         | Streamlit UI (app.py) | -----> | Agent (agent.py)   |
+         +-----------------------+        +--------------------+
+                                                    |
+                                                    v
+                                    LangGraph create_react_agent
+                                                    |
+                          +-------------------------+-----------------------+
+                          |                                                 |
+                          v                                                 v
+              OpenAI gpt-4o-mini                                     3 Tools:
+              (or Groq Llama)                              - stock_data_fetcher (yfinance)
+                                                           - market_news_search (Tavily)
+                                                           - financial_calculator (Python)
+                                                                    |
+                                                                    v
+                                                  LangFuse CallbackHandler (optional)
+                                                                    |
+                                                                    v
+                                                         cloud.langfuse.com
+```
+
+---
+
+## Quickstart
+
+### Prerequisites
+
+- **Python 3.10 or later**
+- API keys for:
+  - **OpenAI** ([sign up](https://platform.openai.com/signup) — paid, ~$0.001 per query)
+  - **Tavily** ([sign up](https://app.tavily.com/) — free tier covers the demo)
+  - **LangFuse** *(optional, for observability)* — [sign up](https://cloud.langfuse.com/) — free tier
+  - **Groq** *(optional, for free-play mode)* — [sign up](https://console.groq.com/) — free tier
+
+### Setup
+
+```bash
+# 1. Clone this repository
+git clone https://github.com/devdutta/langgraph-react-agent-with-langfuse.git
+cd langgraph-react-agent-with-langfuse
+
+# 2. Create a virtual environment (recommended)
+python -m venv .venv
+.venv\Scripts\activate            # Windows
+# source .venv/bin/activate       # macOS / Linux
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Copy the environment template and fill in your keys
+copy .env.example .env            # Windows
+# cp .env.example .env            # macOS / Linux
+# Then open .env in any text editor and replace the REPLACE_ME values.
+```
+
+### Alternative environments (Anaconda, IDE)
+
+The Setup steps above use `venv` (Python's built-in virtual-environment tool). If you prefer Anaconda or work primarily inside an IDE, the same `requirements.txt` and `.env` apply — only the environment-creation step changes.
+
+**Anaconda / conda environment:**
+```bash
+conda create -n financial-agent python=3.11
+conda activate financial-agent
+pip install -r requirements.txt
+# Then continue with the .env setup as above
+```
+After this, run `python agent.py` or `streamlit run app.py` from the same activated terminal.
+
+**PyCharm / VS Code / Cursor / Jupyter / any IDE:**
+Open the cloned folder as a project, then point the project interpreter at:
+- Your `.venv\Scripts\python.exe` if you used `venv`, **or**
+- Your conda environment's Python if you used Anaconda (e.g. `C:\Users\<you>\anaconda3\envs\financial-agent\python.exe`)
+
+The IDE handles activation automatically — running `agent.py` or launching a terminal from inside the IDE both use the selected interpreter. No extra steps needed.
+
+> **One thing to know about `run_demo.bat`:** the script auto-detects `.venv\Scripts\python.exe` only. If you're using a conda environment instead, **activate it in your terminal first** (`conda activate financial-agent`), then run `run_demo.bat`. The script will fall back to whichever `python` is on your active PATH — which, post-activation, is the conda env's Python.
+>
+> Alternatively: launch Streamlit from inside your IDE's terminal with `streamlit run app.py` — the IDE's interpreter selection does the work for you.
+
+> **Common pitfall:** install dependencies and run the agent from the **same** environment. If you `pip install -r requirements.txt` in your base Python and then run `streamlit run app.py` from a conda env, you'll see `ModuleNotFoundError`. Always check `python --version` and `where python` (Windows) / `which python` (macOS/Linux) before installing to confirm where you are.
+
+---
+
+### Run
+
+**Test the agent headless** (any platform — verify keys work before launching the UI):
+```bash
+python agent.py
+```
+This runs a single hardcoded query (Reliance Industries) and prints the result.
+
+**Windows — quick launch (`run_demo.bat`):**
+Double-click `run_demo.bat` from File Explorer, or run it from a terminal:
+```cmd
+run_demo.bat
+```
+What it does:
+- Changes to the script's directory automatically (no manual `cd` needed)
+- Checks that `.env` exists; if missing, prints a clear error and exits before starting Streamlit
+- Auto-detects `.venv\Scripts\python.exe` if present, otherwise falls back to system `python`
+- Starts the Streamlit server on port 8501 in the foreground so you can see the logs
+- Opens your default browser to `http://localhost:8501` after a 5-second startup wait
+
+To stop: press `Ctrl+C` in the terminal window, then close it.
+
+**Launch the Streamlit UI manually (any platform):**
+```bash
+streamlit run app.py
+```
+Open the URL shown in your terminal (usually `http://localhost:8501`).
+
+---
+
+## How LangFuse tracing works (the handshake)
+
+LangFuse is an observability platform that captures the agent's full reasoning path as a "trace" — every LLM call, every tool invocation, every cycle, with token counts and latencies. **Without it, the agent runs perfectly fine; you just don't get the visibility.**
+
+### Three pieces of code do all the work
+
+**1. The handler is created** (in `agent.py`, inside `create_financial_agent`):
+```python
+from langfuse.langchain import CallbackHandler
+
+# Reads LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_HOST from environment
+langfuse_handler = CallbackHandler()
+```
+
+**2. The handler is wired into the agent invocation** (in `run_agent` and `stream_agent`):
+```python
+config = {"callbacks": [langfuse_handler]}
+agent.invoke({"messages": [("user", query)]}, config=config)
+```
+
+**3. That's it.** No instrumentation in the tool functions. No log calls. No spans.
+
+### What happens at runtime
+
+1. LangChain and LangGraph internally emit callback events for everything that happens during agent execution: chain start, LLM start, LLM end, tool start, tool end, chain end, and so on.
+2. The `CallbackHandler` subscribes to these events.
+3. For each event, the handler ships the payload (with token counts, durations, inputs, outputs) to your LangFuse project at the URL specified by `LANGFUSE_HOST`.
+4. LangFuse builds these events into a trace tree visible at `https://cloud.langfuse.com` (or your EU / self-hosted instance).
+
+### To enable LangFuse tracing
+
+In your `.env`:
+```
+LANGFUSE_ENABLED=true
+LANGFUSE_PUBLIC_KEY=pk-lf-xxxxxxxxxxxx
+LANGFUSE_SECRET_KEY=sk-lf-xxxxxxxxxxxx
+LANGFUSE_HOST=https://us.cloud.langfuse.com
+```
+
+To get these:
+1. Sign up at https://cloud.langfuse.com/
+2. Create a new organisation → new project
+3. Settings → API Keys → copy the **public key** (starts with `pk-lf-`) and **secret key** (starts with `sk-lf-`)
+4. Use `https://us.cloud.langfuse.com` for the US region or `https://cloud.langfuse.com` for the EU region
+
+### To disable LangFuse tracing
+
+Set `LANGFUSE_ENABLED=false` in your `.env`, or simply leave the public / secret keys blank. The agent will run normally and skip tracing.
+
+---
+
+## Free-play mode (run on Groq for free)
+
+OpenAI's `gpt-4o-mini` is cheap (~$0.001/query) but not free. For unlimited experimentation, swap to Groq's free tier:
+
+1. Sign up at https://console.groq.com/ and copy your API key.
+2. Add to `.env`:
+   ```
+   GROQ_API_KEY=gsk_xxxxxxxxxxxx
+   ```
+3. In `agent.py`, change the LLM initialisation inside `create_financial_agent`:
+
+   **From:**
+   ```python
+   from langchain_openai import ChatOpenAI
+   ...
+   llm = ChatOpenAI(
+       model=model_name, temperature=0.1, max_tokens=2048, api_key=openai_api_key
+   )
+   ```
+
+   **To:**
+   ```python
+   from langchain_groq import ChatGroq
+   ...
+   llm = ChatGroq(
+       model="llama-3.3-70b-versatile",
+       temperature=0.1,
+       max_tokens=2048,
+       api_key=os.getenv("GROQ_API_KEY"),
+   )
+   ```
+
+4. Update the env validation at the top of `create_financial_agent` to check `GROQ_API_KEY` instead of `OPENAI_API_KEY`.
+
+That's it. Free queries.
+
+> **Note:** Groq's free tier has rate limits (30 RPM, ~6,000 TPM at the time of writing). For heavy experimentation, upgrade to Groq's paid tier or stay on OpenAI.
+
+---
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `ImportError: No module named 'langchain_tavily'` | Missing dependency | Re-run `pip install -r requirements.txt` |
+| `OPENAI_API_KEY not found` on startup | Missing or unfilled `.env` | Confirm `.env` exists and has `OPENAI_API_KEY=sk-...` (not `REPLACE_ME`) |
+| Agent runs but no traces appear in LangFuse | Wrong region or missing keys | Verify `LANGFUSE_HOST` matches the region where you signed up |
+| `429 rate limit` from OpenAI | API rate limit hit | Wait 60 s and retry. Set a usage cap in your OpenAI dashboard |
+| `RateLimitError` from Tavily | Free tier exhausted | Wait until next month or upgrade |
+| `yfinance` returns no data | yfinance occasionally rate-limits or rejects tickers | Try a different ticker or wait a few minutes |
+| Streamlit shows a blank screen | Browser cache | Force-refresh (Ctrl+Shift+R) |
+
+---
+
+## Project structure
+
+```
+langgraph-react-agent-with-langfuse/
+├── README.md           ← this file
+├── requirements.txt    ← Python dependencies (pinned)
+├── .env.example        ← environment variable template
+├── .gitignore          ← excludes secrets and run artifacts
+├── agent.py            ← the LangGraph ReAct agent + 3 tools + LangFuse handler
+├── app.py              ← Streamlit chat UI with ReAct visualisation
+└── run_demo.bat        ← Windows quick-launch script (auto-detects .venv, opens browser)
+```
+
+---
+
+## Attribution
+
+Developed as a teaching demo for **Module 10: AgenticOps Lifecycle** of the [Applied Agentic AI for Modern Data Engineering](https://www.tcsion.com/hub/isi/applied-agentic-ai-for-modern-data-engineering/) certificate programme, hosted by **IDEAS, ISI Kolkata**.
+
+**Author:** Devjothi Dutta — Faculty, IDEAS, ISI Kolkata.
+
+This code is for demo / teaching purposes only and is not to be shipped or packaged as a production version.
