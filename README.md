@@ -78,6 +78,34 @@ The cards are not cosmetic. They make three abstract ideas concrete:
 2. **Tool selection happens at runtime, not at compile time.** Different queries trigger different tool sequences. Run the same query twice and the sequence may even differ slightly. This is the autonomy that distinguishes an agent from a fixed pipeline — and it is invisible without a UI like this one.
 3. **The final answer is a synthesis, not a tool output.** The card with no Action attached is the LLM combining everything it observed into a single coherent response. Students often assume the last tool's output *is* the answer; this UI shows clearly that it is not.
 
+### From the live UI to the LangFuse trace — same run, two views
+
+The Streamlit cards and the LangFuse trace are two views of the **exact same execution**. Each query runs once; both views see it from a different angle:
+
+- **The Streamlit UI shows it as it happens.** Cards animate in real time. Ephemeral — once the chat is cleared, the visual record is gone. Designed for *intuition*: *"I can see the agent thinking."*
+- **LangFuse captures it permanently.** The same events become a structured trace tree at `cloud.langfuse.com`, queryable across hundreds of past runs. Designed for *analysis*: *"What did the agent do, when, with what tokens, at what cost?"*
+
+In a teaching session this works as a deliberate two-step that students should adopt as a habit during their own assignment work:
+
+1. **Run a query in the Streamlit UI.** Watch the THINKING → ACTION → OBSERVATION cards stream in. Count the cycles. See which tools fired. Notice that more complex queries trigger more cycles than simple ones.
+2. **Switch tabs to the LangFuse dashboard.** The same query is now a persistent trace tree. Click the trace and you see the cycles again — but now with *structural detail* the live UI deliberately hides for clarity: token counts on every LLM call, latencies on every tool, the full system prompt + user prompt + completion captured per generation, parallel tools rendered side-by-side as branching tree nodes, sequential cycles stacked vertically.
+
+Concretely, what each view answers:
+
+| Question | Streamlit shows? | LangFuse shows? |
+|---|---|---|
+| What did the agent reason about? | Yes (text in card) | Yes (full prompt + completion) |
+| How many tool calls happened? | Yes (count cards) | Yes (count `TOOL` observations) |
+| Were tools called in parallel within a cycle? | Implied (cards in same group) | **Explicit** (parallel branch in the tree) |
+| How many tokens did each step cost? | No | **Yes** (per-node breakdown) |
+| Cumulative cost / latency for this run? | No | **Yes** (workflow root totals) |
+| What did the LLM see in cycle 3 vs cycle 1? | No | **Yes** (full input per generation) |
+| How does this run compare to 50 prior runs? | No | **Yes** (dashboard — sortable, filterable, exportable) |
+
+This is the bridge between **demo** (the UI gives stakeholders a fast intuition for how an agent reasons) and **production observability** (LangFuse gives engineers the data to debug, optimise, and audit). The Module 10 teaching arc deliberately runs each query in the UI first, then opens LangFuse to inspect what just happened — making both the "what" and the "why" visible in the same session.
+
+> See **How LangFuse tracing works (the handshake)** below for the three-line code wiring that makes this possible — and why the tool functions themselves require zero instrumentation.
+
 ### How the wiring works (technical)
 
 The Streamlit app is a thin presentation layer around one function in `agent.py`:
